@@ -578,6 +578,89 @@ fn r5_cold_high_rtt_qualifies_without_false_bloat_and_still_detects_later_bloat(
 }
 
 #[test]
+fn a_clock_offset_of_timestamped_probes_does_not_change_the_rate_control() {
+    // Upload delay grows by 80 ms under load, on a path of 8 ms per direction.
+    // The router's clock is equal to, behind and ahead of the reflector's.
+    let loaded_upload = |offset_ms: i64| {
+        let fixture = Fixture::new();
+        let mut controller = fixture.controller(false);
+        controller.cfg.pinger_method = "fping-ts".into();
+        let active = vec!["192.0.2.1".to_string()];
+        let health = ReflectorHealth::new(
+            &controller.cfg,
+            &active,
+            PingerTiming::configured(&controller.cfg),
+        );
+        let start = controller.baseline_epoch;
+        for seq in 0..24_i64 {
+            let loaded = seq >= 12;
+            let (up, down) = (if loaded { 88 } else { 8 }, 8);
+            let originate = 25_453_000 + seq * 300;
+            let receive = originate + offset_ms + up;
+            let line = format!(
+                "[1798095853.73492] 192.0.2.1 : [{seq}], 20 bytes, {rtt}.0 ms (16.0 avg, 0% loss), \
+                 timestamps: Originate={originate} Receive={receive} Transmit={receive} Localreceive={local}",
+                rtt = up + down,
+                local = originate + up + down,
+            );
+            let sample = parse_sample_line(&controller.cfg, &line, "", 0.0)
+                .unwrap_or_else(|| panic!("offset {offset_ms} ms: sample {seq} was dropped"));
+            assert_eq!(
+                sample.dl_owd_us + sample.ul_owd_us,
+                sample.rtt_ms * 1000.0,
+                "the offset cancels out in the round trip"
+            );
+            let now = start + Duration::from_millis(100 + seq as u64 * 300);
+            let observed = if loaded {
+                now
+            } else {
+                now - Duration::from_millis(50)
+            };
+            controller.on_sample_with_rates(
+                sample,
+                &active,
+                &health,
+                RateSample {
+                    dl_kbps: 0.0,
+                    ul_kbps: if loaded { 49_000.0 } else { 0.0 },
+                    fresh: loaded,
+                    dl_observed_at: observed,
+                    ul_observed_at: observed,
+                },
+                now,
+            );
+        }
+        // The fixture never applies rates: take the decision from the evidence
+        // that the samples left, as on_sample_with_rates() does.
+        let bufferbloat = controller.ul_delays.iter().filter(|late| **late).count()
+            >= controller.cfg.bufferbloat_detection_thr;
+        let delay_us = average(&controller.ul_delta_us);
+        let before = controller.shaper_ul;
+        controller.update_direction(
+            false,
+            LoadKind::High,
+            bufferbloat,
+            delay_us,
+            true,
+            Instant::now(),
+        );
+        assert!(bufferbloat, "offset {offset_ms} ms: no bufferbloat seen");
+        assert!(
+            controller.shaper_ul < before,
+            "offset {offset_ms} ms: the upload rate stayed at {before}"
+        );
+        assert!(controller.dl_delays.iter().all(|late| !late));
+        (delay_us, controller.shaper_ul)
+    };
+    let same_clock = loaded_upload(0);
+    for offset_ms in [15, -15, 3_600_000, -3_600_000] {
+        let offset_clock = loaded_upload(offset_ms);
+        assert!((offset_clock.0 - same_clock.0).abs() < 1.0);
+        assert!((offset_clock.1 - same_clock.1).abs() < 1.0);
+    }
+}
+
+#[test]
 fn r5_cold_baseline_holds_rates_and_reports_learning_for_loaded_or_repeated_counter_frames() {
     let fixture = Fixture::new();
     let mut controller = fixture.controller(false);

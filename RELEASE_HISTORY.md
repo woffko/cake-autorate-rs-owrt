@@ -1,19 +1,20 @@
 # Release history
 
 The current supported build is
-[`v1.0-rc27-r323-r131`](https://github.com/woffko/cake-autorate-rs-owrt/releases/tag/v1.0-rc27-r323-r131).
-It contains daemon r323, Full LuCI r131, the manual-only Lite r323/r11 pair,
-the `speedtest-go` 1.7.10-r7 backend for every ABI, the 12-ABI package matrix,
+[`v1.0-rc27-r326-r132`](https://github.com/woffko/cake-autorate-rs-owrt/releases/tag/v1.0-rc27-r326-r132).
+It contains daemon r326, Full LuCI r132, the manual-only Lite r326/r12 pair,
+the `speedtest-go` 1.7.10-r8 backend for every ABI, the 12-ABI package matrix,
 checksums, and machine-readable release manifests.
 
-This release adds the fixes of a security audit of the router firmware to
-r322: reflector names that look like options never reach a pinger, the
-reflector list is fetched only over http(s) and within a size limit, and
-`speedtest-go` r7 bounds the redirects and control lines a server can send.
-The Full daemon requires that backend.
+This release adds the second part of the security audit to r323: the daemon
+checks the server that a speed test really uploads to, and no configured URL
+can reach a fetch tool as an option. `speedtest-go` r8 no longer hangs when a
+transfer ends early. The LuCI pages are those of r323/r131; the packages only
+require the new daemon. Daemons r324 and r325 were never released here; r326
+also corrects a fault of theirs.
 
 The previous maintenance release
-[`v1.0-rc27-r322-r130`](https://github.com/woffko/cake-autorate-rs-owrt/releases/tag/v1.0-rc27-r322-r130)
+[`v1.0-rc27-r323-r131`](https://github.com/woffko/cake-autorate-rs-owrt/releases/tag/v1.0-rc27-r323-r131)
 is superseded. Its tag remains; install a complete matching set from one
 release and never mix revisions.
 
@@ -67,6 +68,33 @@ must not be read as current CLI, package, schema, or installation instructions.
 - Put all current installation, operation, dependency, and troubleshooting
   instructions in `README.md` and the feature guides without obsolete version
   branches.
+
+## RC27 r326/r132 release notes
+
+This release is **RC27 r326/r132**: daemon package r326 and Full LuCI package
+r132, with the parallel manual-only Lite pair r326/r12 and this
+project's `speedtest-go` 1.7.10-r8 backend (CLI only) for every ABI. It
+contains everything in r323/r131 and the fixes below. Upgrades keep all
+configured instances.
+
+- A speed test whose upload is redirected to another scheme, host or port than
+  the chosen server's is refused with `speedtest-server-endpoint-changed`. The
+  daemon compared only the address in the server list before.
+- The HTTP probe, the external IP lookup and the route health check pass "--"
+  before a configured URL, so it can never act as an option of `uclient-fetch`
+  or `curl`.
+- The output of every pinger (fping, fping-ts, tsping, ping, irtt) passes one
+  check: a value that is not a number, infinite, or a negative round trip never
+  counts as an answer. A one-way delay of an ICMP timestamp probe (fping-ts,
+  tsping) may be negative, because it contains the difference between the clocks
+  of the router and the reflector; irtt still needs synchronized clocks.
+- `speedtest-go` r8 returns when the echo beside a transfer has already ended;
+  r7 could block until the daemon stopped it. The Full daemon still accepts r7.
+
+The unreleased daemons r324 and r325 dropped every answer with a negative
+one-way delay. With `fping-ts` a clock offset of a few milliseconds was enough
+to stop the rate adjustment: the instance changed between RUNNING and STALL
+and kept its last rate. Anyone who built one of them from `main` should update.
 
 ## RC27 r323/r131 release notes
 

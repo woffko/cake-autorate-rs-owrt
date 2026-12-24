@@ -88,6 +88,12 @@ control connection reads lines through a 4 KiB buffer, with a deadline on every
 command. This patch has no offline tests of its own; the package builds and the
 Speed Test, Auto-Tune and Rating runs of the release acceptance check it.
 
+Patch 160 (revision 8) lets the echo that runs beside a transfer stop at any
+time. Upstream sends the stop on an unbuffered channel, so a stop after the echo
+had already ended (no connection, an early error) blocked for the rest of the
+process lifetime, and the daemon had to kill the backend on its timeout. The
+Full daemon still accepts revision 7.
+
 SDK integration must select this package instead of the stock feed package,
 inside a disposable SDK only. Preserve the package name and executable path.
 Verify the resulting speedtest-go APK version, binary hash and Full daemon

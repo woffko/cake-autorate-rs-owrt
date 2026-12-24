@@ -17,7 +17,7 @@ assert.doesNotMatch(lite + defaults, /speedtest-go/,
 	'Lite must not acquire the Full calibration backend dependency');
 const backend = fs.readFileSync(path.join(packages, 'speedtest-go/Makefile'), 'utf8');
 assert.match(backend, /^PKG_VERSION:=1\.7\.10$/m);
-assert.match(backend, /^PKG_RELEASE:=7$/m);
+assert.match(backend, /^PKG_RELEASE:=8$/m);
 assert.match(backend, /^PKG_ASLR_PIE_REGULAR:=1$/m, 'the backend must be a PIE where Go supports it');
 assert.match(backend, /^GO_PKG_BUILD_PKG:=\$\(GO_PKG\)$/m,
 	'the backend must ship only the speedtest-go CLI, not the upstream examples');
@@ -29,6 +29,8 @@ for (const setting of ['tls3des=0', 'tlsrsakex=0', 'tlssha1=0', 'tlsunsafeekm=0'
 	assert.ok(tls.includes('\n+//go:debug ' + setting + '\n'), 'the backend must set ' + setting);
 assert.ok(fs.existsSync(path.join(packages, 'speedtest-go/patches/100-bounded-request-failures.patch')));
 assert.ok(fs.existsSync(path.join(packages, 'speedtest-go/patches/150-bounded-redirects-and-control-lines.patch')));
+assert.match(fs.readFileSync(path.join(packages, 'speedtest-go/patches/160-buffered-echo-stop.patch'), 'utf8'),
+	/^\+\t\tstopEcho: make\(chan bool, 1\),$/m, 'stopping an echo that has already ended must not block');
 const loss = fs.readFileSync(path.join(packages, 'speedtest-go/patches/140-loss-analyzer-source.patch'), 'utf8');
 assert.match(loss, /^\+\ttcpSource, udpSource := lossSourceAddrs\(options.SourceInterface\)$/m,
 	'patch 140 must derive the loss analyzer binding from --source');

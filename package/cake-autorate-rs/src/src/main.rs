@@ -12517,20 +12517,27 @@ fn parse_sample_line(
         _ => parse_fping_line(line),
     }?;
     // Every pinger output is parsed with the same gate: a NaN, infinite or
-    // negative value must not leave the stall state or feed reflector
+    // impossible value must not leave the stall state or feed reflector
     // health before the controller rejects it.
     sample_values_are_usable(&sample).then_some(sample)
 }
 
+/// Whether the controller may use the values of a parsed sample.
+///
+/// The one-way delays of an ICMP timestamp sample (fping-ts, tsping) are
+/// differences between the clocks of the router and the reflector. A few
+/// milliseconds of clock offset make one direction negative on a short path,
+/// which is normal: the controller works with the change against the baseline
+/// of each direction. The irtt parser refuses negative delays itself, because
+/// that method needs synchronized clocks. A round trip, and one-way delays
+/// derived from it, cannot be negative.
 fn sample_values_are_usable(sample: &Sample) -> bool {
-    [
-        sample.timestamp,
-        sample.rtt_ms,
-        sample.dl_owd_us,
-        sample.ul_owd_us,
-    ]
-    .iter()
-    .all(|value| value.is_finite() && *value >= 0.0)
+    let elapsed = |value: f64| value.is_finite() && value >= 0.0;
+    let one_way = |value: f64| value.is_finite() && (sample.timestamped_owd || value >= 0.0);
+    elapsed(sample.timestamp)
+        && elapsed(sample.rtt_ms)
+        && one_way(sample.dl_owd_us)
+        && one_way(sample.ul_owd_us)
 }
 
 fn pinger_line_is_timeout(method: &str, line: &str) -> bool {
@@ -15568,7 +15575,9 @@ mod tests {
         CALIBRATIONCTL_SCHEDULER_STATUS_USAGE, CALIBRATION_CAPABILITIES_V3,
         STATUS_PUBLISH_INTERVAL, TERMINATE, TRANSPORT_BASELINE_LEARNING_INTERVAL_S,
     };
-    use super::{fetch_url_text, is_valid_reflector_candidate, sample_values_are_usable};
+    use super::{
+        fetch_url_text, is_valid_reflector_candidate, parse_sample_line, sample_values_are_usable,
+    };
     use std::env;
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
@@ -15970,6 +15979,74 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn keeps_timestamped_samples_with_a_clock_offset() {
+        let mut cfg = Config::defaults("clock-offset".into());
+        cfg.pinger_method = "fping-ts".into();
+        let timestamp_cfg = cfg.clone();
+        let parse = |line: &str| parse_sample_line(&timestamp_cfg, line, "", 0.0);
+
+        // The router's clock is 15 ms behind the reflector's.
+        let behind = parse("[1798095853.73492] 192.0.2.1 : [12], 20 bytes, 17.6 ms (19.0 avg, 0% loss), timestamps: Originate=25453717 Receive=25453740 Transmit=25453740 Localreceive=25453734")
+            .expect("a negative download delay is a clock offset");
+        assert!(behind.timestamped_owd);
+        assert_eq!((behind.dl_owd_us, behind.ul_owd_us), (-6000.0, 23000.0));
+
+        // And ahead of it.
+        let ahead = parse("[1798095853.73492] 192.0.2.1 : [13], 20 bytes, 17.0 ms (19.0 avg, 0% loss), timestamps: Originate=25453740 Receive=25453734 Transmit=25453734 Localreceive=25453757")
+            .expect("a negative upload delay is a clock offset");
+        assert_eq!((ahead.dl_owd_us, ahead.ul_owd_us), (23000.0, -6000.0));
+
+        // The timestamps count from midnight UTC; the controller takes a jump
+        // of this size as a new baseline.
+        let midnight = parse("[1798156800.00500] 192.0.2.1 : [14], 20 bytes, 17.0 ms (19.0 avg, 0% loss), timestamps: Originate=86399990 Receive=86399999 Transmit=86399999 Localreceive=7")
+            .expect("a sample across midnight UTC is valid");
+        assert_eq!(midnight.dl_owd_us, -86_399_992_000.0);
+
+        // The round trip is measured by one clock.
+        for rtt in ["NaN", "inf", "-17.6"] {
+            let line = format!("[1798095853.73492] 192.0.2.1 : [15], 20 bytes, {rtt} ms (19.0 avg, 0% loss), timestamps: Originate=25453717 Receive=25453740 Transmit=25453740 Localreceive=25453734");
+            assert!(parse(&line).is_none(), "{rtt} must not pass the gate");
+        }
+        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert!(!sample_values_are_usable(&Sample {
+                dl_owd_us: value,
+                ..behind.clone()
+            }));
+            assert!(!sample_values_are_usable(&Sample {
+                ul_owd_us: value,
+                ..behind.clone()
+            }));
+        }
+        cfg.pinger_method = "tsping".into();
+        let tsping = parse_sample_line(
+            &cfg,
+            "1798095853.123456,192.0.2.1,42,0,0,0,0,0,-6,23",
+            "",
+            0.0,
+        )
+        .expect("tsping reports the same offset");
+        assert_eq!((tsping.dl_owd_us, tsping.rtt_ms), (-6000.0, 17.0));
+        #[cfg(feature = "calibration")]
+        {
+            // irtt needs synchronized clocks: its parser refuses the sample.
+            cfg.pinger_method = "irtt".into();
+            assert!(
+                parse_sample_line(&cfg, "seq=7 rtt=17ms rd=-6ms sd=23ms", "192.0.2.1", 0.0)
+                    .is_none()
+            );
+            assert!(
+                parse_sample_line(&cfg, "seq=7 rtt=17ms rd=6ms sd=11ms", "192.0.2.1", 0.0)
+                    .is_some()
+            );
+        }
+        // Without timestamps the one-way delays are halves of the round trip.
+        assert!(!sample_values_are_usable(&Sample {
+            timestamped_owd: false,
+            ..behind.clone()
+        }));
     }
 
     #[test]
