@@ -22,3 +22,6 @@ package/cake-autorate-rs/src/src/main.rs:generic-api-key:15669
 # The same two fixtures after the merged pinger argument checks moved them (r323).
 package/cake-autorate-rs/src/src/main.rs:generic-api-key:15616
 package/cake-autorate-rs/src/src/main.rs:generic-api-key:15728
+# The same two fixtures after the clock offset test moved them (r326).
+package/cake-autorate-rs/src/src/main.rs:generic-api-key:15642
+package/cake-autorate-rs/src/src/main.rs:generic-api-key:15754
