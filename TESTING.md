@@ -6,6 +6,95 @@ traffic; the measurements below describe one test setup and are not a
 universal benchmark. Older release evidence is kept in the
 [testing archive](TESTING_ARCHIVE.md).
 
+## RC27 r326/r132 release acceptance
+
+This summary covers the RC27 r326/r132 release candidate (daemon r326, Full
+LuCI r132, Lite r326/r12, speedtest-go 1.7.10-r8): r323/r131 with the second
+part of the security audit and the clock offset fix. Those changes and their
+evidence are in the section "Changes after RC27 r323/r131" below; everything
+else is in the r323/r131 acceptance and the sections before it.
+
+### Source gate
+
+Source gate 326 of 60 commands: Full (1,877) and Lite (433) Rust tests, the
+Full tests also with the default threads, and the other checks listed for
+r323/r131 below. No source changed during the run. The package compatibility
+test requires `speedtest-go` 1.7.10-r8 and its patch 160.
+
+### Package matrix
+
+The Full and Lite daemon packages and both LuCI packages were built in the
+OpenWrt 25.12 SDK for all 12 ABIs and verified for payload, metadata,
+dependencies and ELF interpreter/ABI, with integer overflow checks on in every
+daemon build; the LuCI payloads are identical across all SDKs. `speedtest-go`
+1.7.10-r8 was built and verified for the same 12 ABIs with the checks of r7.
+
+### VM acceptance (x86_64, OpenWrt 25.12)
+
+The candidate's own packages (backend r8, daemon and Full LuCI) were installed
+over r323/r131 in one transaction; the configuration was unchanged.
+
+- Service checks: 33 of 33, before, between and after the tests below. Full →
+  Lite → Full replacement restored services, UCI, qdiscs and the apk world.
+- Five reboots, each with an SQM hotplug restart during the start: running.
+  Eleven reloads during a hotplug restart: 0 failed. A reload made to fail
+  after its publication was recovered by Save & Apply of the old setting, and
+  after a power cut at boot.
+- With nothing changing, the calibration daemon ran no `uci` in 130 s. Booted
+  on a clock three years ahead that NTP stepped back: the first reload
+  succeeded, the published start was 2.23 s after the kernel's process start,
+  and LuCI read a runtime of 28 s. LuCI showed the options of scheduled
+  calibration, and a change of Window ends with Save & Apply reached the
+  scheduler status.
+- With the r8 backend: Full Raw Auto-Tune reached Review in 667 s; Get rating
+  with an emulated dual-stack uplink completed, and the three refusals of
+  test traffic, provoked on purpose, each ended with its own code; Speed Test
+  (capped, current topology) completed in 23.7 s.
+- Three steps failed in the first run because of the test setup (the VM had a
+  new address, and a fixture was missing); they passed when repeated with the
+  same packages.
+
+Not repeated for this release: the MQTT/TLS broker tests, tsping and irtt on a
+device, and `fping-ts` on ABIs other than aarch64.
+
+## Changes after RC27 r323/r131: the second audit part and clock offsets (in r326/r132)
+
+**Resolved upload endpoint (R-01).** The daemon compared only the address in
+the server list with the chosen server. It now also requires the
+`resolved_upload_url` that `speedtest-go` reports after its redirects to keep
+the scheme, host and port of that server.
+
+**Fetched URLs (R-17).** The HTTP probe, the external IP lookup and the route
+health check pass "--" before a configured URL.
+
+**Pinger values (D-08) and clock offsets.** One check refuses answers that are
+not a number, infinite, or have a negative round trip, for every pinger. Its
+first version, in the unreleased r324 and r325, also refused negative one-way
+delays. The one-way delays of ICMP timestamp probes (fping-ts, tsping) contain
+the difference between the clocks of the router and the reflector, so on a
+short path a few milliseconds make one direction negative. Such an instance
+lost almost every answer, changed between RUNNING and STALL, started its
+pinger again every few seconds, and kept its last rate under load. The
+controller works with the change of each direction against its baseline, so
+r326 accepts them. Delays derived from a round trip still cannot be negative,
+and the irtt parser still refuses negative delays.
+
+**speedtest-go 1.7.10-r8 (R-18).** Stopping the echo beside a transfer returns
+also when the echo has already ended.
+
+Evidence:
+
+- Two new Rust tests, which both fail with the check of r325: samples with a
+  negative direction, and with a clock hours away, are accepted for fping-ts
+  and tsping and refused for irtt; and a clock offset of 0, 15 ms or one hour
+  in either direction gives the same delay and the same rate reduction.
+- An aarch64 router on an LTE uplink with fping-ts and a clock 32 ms behind
+  its reflectors (one direction at about -24 ms). With r325 the shaper stayed
+  at its maximum during an upload. With r326 the instance stayed in RUNNING
+  with one pinger process; during an upload of 53 MB the shaper went from
+  70.3 Mbit/s to its configured minimum of 59.9 Mbit/s in about two seconds
+  and rose again afterwards.
+
 ## RC27 r323/r131 release acceptance
 
 This summary covers the RC27 r323/r131 release candidate (daemon r323, Full
