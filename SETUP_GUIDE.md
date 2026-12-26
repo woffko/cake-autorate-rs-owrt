@@ -282,6 +282,38 @@ mathematics](ALGORITHM_MATH.md), [Full Auto-Tune](AUTOTUNE.md), and
 [Multi-WAN routing](MULTIWAN.md). Repeatable checks and anonymized observations
 are in [Testing](TESTING.md) and the [testing archive](TESTING_ARCHIVE.md).
 
+## banIP and the ping limit
+
+banIP limits incoming ICMP on the WAN devices to 25 packets per second by
+default (`ban_icmplimit`). The limit covers the whole router, not one uplink or
+one program, and packets above it are dropped before the firewall rules run.
+
+With the default six pingers and a 0.3 s interval, one autorate instance sends
+about 20 pings per second. One instance fits under the limit. Two instances do
+not: part of the replies is dropped, which looks like packet loss or stalls on a
+healthy link. The mwan3 tracking pings share the same limit, so mwan3 can also
+mark a working uplink offline.
+
+Raise the limit when banIP runs beside two or more instances:
+
+```sh
+uci set banip.global.ban_icmplimit='100'
+uci commit banip
+/etc/init.d/banip restart
+```
+
+- Allow at least 20 packets per second for each instance and leave room for the
+  mwan3 trackers. `0` switches the ICMP limit off.
+- `/etc/init.d/banip reload` does not apply a new limit, because it keeps the
+  existing base chain. A restart does, but it also removes the blocklists until
+  they are loaded again, which took about two minutes on a test router.
+- To see whether the limit drops packets, read the counter twice while the
+  instances are running. It must not grow steadily:
+
+```sh
+nft list counter inet banIP cnt_icmpflood
+```
+
 ## Checking CPU overhead
 
 The CPU column in Status is the total router utilization, so forwarded traffic,

@@ -356,6 +356,10 @@ during a measurement, Auto-Tune restores the runtime, waits for the same
 route to return and repeats the interrupted measurement; the traffic of the
 interrupted attempt stays counted.
 
+If banIP is installed, its default ICMP limit is too low for two instances and
+can cause false packet loss and false mwan3 failures. See
+[banIP and the ping limit](SETUP_GUIDE.md#banip-and-the-ping-limit).
+
 The exported diagnostic bundle includes redacted topology, route identity,
 mwan3 state, qdisc state, and runtime status. It omits credentials and never
 exports arbitrary command prefixes.
